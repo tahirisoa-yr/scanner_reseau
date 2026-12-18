@@ -1,0 +1,8 @@
+# Build artifacts
+scanner_reseau
+*.o
+
+# Editor/OS
+.vscode/
+.idea/
+.DS_Store
