@@ -169,6 +169,15 @@ static int parse_cidr(const char *spec, str_list_t *targets) {
         }
     }
 
+    /* Garde-fou pour éviter une expansion accidentelle énorme. */
+    uint64_t total = (uint64_t)end - (uint64_t)start + 1;
+    if (total > 65536) {
+        fprintf(stderr, "Erreur: CIDR trop large (%llu adresses). Limite: 65536.\n",
+                (unsigned long long)total);
+        free(copy);
+        return -1;
+    }
+
     for (uint32_t ip = start;; ip++) {
         if (push_target_u32(targets, ip) != 0) {
             free(copy);
