@@ -6,7 +6,10 @@ TARGET := scanner_reseau
 SRC := $(wildcard src/*.c)
 OBJ := $(SRC:.c=.o)
 
-.PHONY: all clean run
+TEST_SRC := tests/test_utils.c src/utils.c
+TEST_BIN := tests/test_utils
+
+.PHONY: all clean run test
 
 all: $(TARGET)
 
@@ -16,8 +19,14 @@ $(TARGET): $(OBJ)
 src/%.o: src/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(TEST_BIN): $(TEST_SRC)
+	$(CC) $(CFLAGS) -o $@ $(TEST_SRC) $(LDFLAGS)
+
+test: $(TEST_BIN)
+	./$(TEST_BIN)
+
 clean:
-	rm -f $(OBJ) $(TARGET)
+	rm -f $(OBJ) $(TARGET) $(TEST_BIN)
 
 run: $(TARGET)
 	./$(TARGET) --help

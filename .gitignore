@@ -1,0 +1,8 @@
+# Build artifacts
+*.o
+scanner_reseau
+tests/test_utils
+
+# Local outputs
+rapport.txt
+*.log
