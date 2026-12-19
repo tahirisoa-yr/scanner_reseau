@@ -29,7 +29,8 @@ Le scan de réseau sans autorisation peut être illégal et/ou contraire aux pol
   - délai d'attente (timeout) configurable.
 - **Sortie**
   - affichage clair dans le terminal ;
-  - enregistrement du rapport texte dans un fichier (`--output`, fichier écrasé).
+  - enregistrement du rapport dans un fichier (`--output`, fichier écrasé) ;
+  - format texte (par défaut) ou CSV (`--format csv`).
 - **Sécurité d'utilisation**
   - messages explicites sur le périmètre autorisé ;
   - options limitant le volume de scan (timeout, limite d'expansion des cibles).
@@ -92,6 +93,9 @@ Exemples :
 
 # Enregistrer le rapport dans un fichier
 ./scanner_reseau --target 192.168.1.10 --ports 1-1024 --output rapport.txt
+
+# Export CSV
+./scanner_reseau --target 192.168.1.10 --ports 22,80,443 --format csv --output resultat.csv
 ```
 
 ### Options CLI
@@ -102,7 +106,8 @@ Exemples :
 | `--discover <ip|cidr|plage>` | Découverte des hôtes actifs |
 | `--ports <liste|plage>` | Ports à tester (ex. `22,80,443` ou `1-1024`) |
 | `--timeout <ms>` | Délai d'attente par tentative (défaut : 500) |
-| `--output <fichier>` | Enregistre le rapport texte dans un fichier (écrasé) |
+| `--output <fichier>` | Enregistre le rapport dans un fichier (écrasé) |
+| `--format <text\|csv>` | Format de sortie (défaut : `text`) |
 | `--verbose`, `-v` | Affiche la progression et les détails |
 | `--help` | Affiche l'aide |
 
@@ -131,7 +136,7 @@ L'implémentation s'appuie sur les sockets réseau POSIX en C (IPv4) :
 - [x] Implémenter le scan TCP de ports
 - [x] Ajouter la gestion du timeout et des erreurs
 - [ ] Ajouter des tests basiques et des exemples
-- [ ] (Optionnel) Ajouter un mode de sortie CSV/JSON
+- [x] (Optionnel) Ajouter un mode de sortie CSV (JSON restant)
 
 ## Licence
 

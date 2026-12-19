@@ -6,6 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef enum {
+    OUTPUT_TEXT = 0,
+    OUTPUT_CSV = 1
+} output_format_t;
+
 typedef struct {
     const char *target_spec;
     const char *discover_spec;
@@ -14,6 +19,7 @@ typedef struct {
     int timeout_ms;
     int show_help;
     int verbose;
+    output_format_t format;
 } options_t;
 
 static void options_init(options_t *opt) {
@@ -24,6 +30,7 @@ static void options_init(options_t *opt) {
     opt->timeout_ms = 500;
     opt->show_help = 0;
     opt->verbose = 0;
+    opt->format = OUTPUT_TEXT;
 }
 
 static int parse_args(int argc, char **argv, options_t *opt) {
@@ -51,6 +58,17 @@ static int parse_args(int argc, char **argv, options_t *opt) {
             opt->output_path = argv[++i];
         } else if (strcmp(arg, "--verbose") == 0 || strcmp(arg, "-v") == 0) {
             opt->verbose = 1;
+        } else if (strcmp(arg, "--format") == 0) {
+            if (i + 1 >= argc) return -1;
+            const char *fmt = argv[++i];
+            if (strcmp(fmt, "text") == 0) {
+                opt->format = OUTPUT_TEXT;
+            } else if (strcmp(fmt, "csv") == 0) {
+                opt->format = OUTPUT_CSV;
+            } else {
+                fprintf(stderr, "Erreur: --format doit être 'text' ou 'csv'.\n");
+                return -1;
+            }
         } else {
             fprintf(stderr, "Option inconnue: %s\n", arg);
             return -1;
@@ -59,7 +77,7 @@ static int parse_args(int argc, char **argv, options_t *opt) {
     return 0;
 }
 
-static int run_discovery(const char *spec, int timeout_ms, int verbose, FILE *out) {
+static int run_discovery(const char *spec, int timeout_ms, int verbose, output_format_t format, FILE *out) {
     str_list_t targets;
     str_list_init(&targets);
 
@@ -69,23 +87,54 @@ static int run_discovery(const char *spec, int timeout_ms, int verbose, FILE *ou
         return 1;
     }
 
-    fprintf(out, "=== Découverte d'hôtes ===\n");
-    fprintf(out, "Cible: %s\n", spec);
-    fprintf(out, "Hôtes à tester: %zu\n", targets.count);
-    fprintf(out, "Timeout: %d ms\n\n", timeout_ms);
+    if (format != OUTPUT_CSV) {
+        fprintf(out, "=== Découverte d'hôtes ===\n");
+        fprintf(out, "Cible: %s\n", spec);
+        fprintf(out, "Hôtes à tester: %zu\n", targets.count);
+        fprintf(out, "Timeout: %d ms\n\n", timeout_ms);
+    }
 
     long long start_ms = now_ms();
-    int up = discover_hosts(targets.items, targets.count, timeout_ms, verbose, out);
+    int up = 0;
+
+    for (size_t i = 0; i < targets.count; i++) {
+        const char *ip = targets.items[i];
+        if (verbose) {
+            fprintf(stderr, "[*] Test de l'hôte %s (%zu/%zu)\n", ip, i + 1, targets.count);
+        }
+        host_status_t st = discover_host(ip, timeout_ms);
+        if (st == HOST_UP) {
+            up++;
+            if (format == OUTPUT_CSV) {
+                fprintf(out, "discover,%s,,,up\n", ip);
+            } else {
+                fprintf(out, "[UP]   %s\n", ip);
+            }
+        } else {
+            if (format == OUTPUT_CSV) {
+                if (verbose) fprintf(out, "discover,%s,,,down\n", ip);
+            } else if (verbose) {
+                fprintf(out, "[DOWN] %s\n", ip);
+            }
+        }
+    }
+
     long long elapsed_ms = now_ms() - start_ms;
 
-    fprintf(out, "\nRésultat: %d hôte(s) actif(s) sur %zu testé(s).\n", up, targets.count);
-    fprintf(out, "Durée: %lld ms\n", elapsed_ms);
+    if (format != OUTPUT_CSV) {
+        fprintf(out, "\nRésultat: %d hôte(s) actif(s) sur %zu testé(s).\n", up, targets.count);
+        fprintf(out, "Durée: %lld ms\n", elapsed_ms);
+    } else {
+        fprintf(stderr, "Résultat: %d hôte(s) actif(s) sur %zu testé(s). Durée: %lld ms\n",
+                up, targets.count, elapsed_ms);
+    }
 
     str_list_free(&targets);
     return 0;
 }
 
-static int run_port_scan(const char *spec, const char *ports_spec, int timeout_ms, int verbose, FILE *out) {
+static int run_port_scan(const char *spec, const char *ports_spec, int timeout_ms, int verbose,
+                         output_format_t format, FILE *out) {
     str_list_t targets;
     int_list_t ports;
     str_list_init(&targets);
@@ -104,11 +153,13 @@ static int run_port_scan(const char *spec, const char *ports_spec, int timeout_m
         return 1;
     }
 
-    fprintf(out, "=== Scan de ports TCP ===\n");
-    fprintf(out, "Cible(s): %s (%zu hôte(s))\n", spec, targets.count);
-    fprintf(out, "Ports: %s (%zu port(s))\n", ports_spec, ports.count);
-    fprintf(out, "Timeout: %d ms\n", timeout_ms);
-    fprintf(out, "Avertissement: scan à effectuer uniquement sur un réseau autorisé.\n\n");
+    if (format != OUTPUT_CSV) {
+        fprintf(out, "=== Scan de ports TCP ===\n");
+        fprintf(out, "Cible(s): %s (%zu hôte(s))\n", spec, targets.count);
+        fprintf(out, "Ports: %s (%zu port(s))\n", ports_spec, ports.count);
+        fprintf(out, "Timeout: %d ms\n", timeout_ms);
+        fprintf(out, "Avertissement: scan à effectuer uniquement sur un réseau autorisé.\n\n");
+    }
 
     long long start_ms = now_ms();
 
@@ -121,38 +172,51 @@ static int run_port_scan(const char *spec, const char *ports_spec, int timeout_m
             fprintf(stderr, "[*] Scan de %s (%zu/%zu)\n", ip, i + 1, targets.count);
         }
 
-        fprintf(out, "--- Hôte: %s ---\n", ip);
+        if (format != OUTPUT_CSV) {
+            fprintf(out, "--- Hôte: %s ---\n", ip);
+        }
+
         for (size_t j = 0; j < ports.count; j++) {
             int port = ports.items[j];
             port_status_t st = scan_tcp_port(ip, port, timeout_ms);
-            if (st == PORT_OPEN) {
+            if (format == OUTPUT_CSV) {
+                /* En CSV on exporte tous les résultats pour faciliter l'analyse. */
+                fprintf(out, "portscan,%s,%d,tcp,%s\n", ip, port, port_status_name(st));
+            } else if (st == PORT_OPEN) {
                 fprintf(out, "  [OPEN]     %d/tcp\n", port);
-                open_count++;
             } else if (st == PORT_FILTERED) {
                 /* On affiche les ports filtrés seulement si peu de ports sont scannés
                    pour éviter du bruit sur un gros scan. */
                 if (ports.count <= 50) {
                     fprintf(out, "  [FILTERED] %d/tcp\n", port);
                 }
-                filtered_count++;
             } else if (st == PORT_ERROR) {
                 fprintf(out, "  [ERROR]    %d/tcp\n", port);
             } else if (verbose && ports.count <= 50) {
                 fprintf(out, "  [CLOSED]   %d/tcp\n", port);
             }
             /* Les ports fermés ne sont pas affichés par défaut pour rester lisible. */
+
+            if (st == PORT_OPEN) open_count++;
+            if (st == PORT_FILTERED) filtered_count++;
         }
 
-        if (open_count == 0) {
-            fprintf(out, "  Aucun port ouvert détecté.\n");
+        if (format != OUTPUT_CSV) {
+            if (open_count == 0) {
+                fprintf(out, "  Aucun port ouvert détecté.\n");
+            }
+            fprintf(out, "  Résumé: %d ouvert(s), %d filtré(s)/timeout, %zu fermé(s)/autres.\n\n",
+                    open_count, filtered_count,
+                    ports.count - (size_t)open_count - (size_t)filtered_count);
         }
-        fprintf(out, "  Résumé: %d ouvert(s), %d filtré(s)/timeout, %zu fermé(s)/autres.\n\n",
-                open_count, filtered_count,
-                ports.count - (size_t)open_count - (size_t)filtered_count);
     }
 
     long long elapsed_ms = now_ms() - start_ms;
-    fprintf(out, "Durée totale: %lld ms\n", elapsed_ms);
+    if (format != OUTPUT_CSV) {
+        fprintf(out, "Durée totale: %lld ms\n", elapsed_ms);
+    } else {
+        fprintf(stderr, "Durée totale: %lld ms\n", elapsed_ms);
+    }
 
     str_list_free(&targets);
     int_list_free(&ports);
@@ -203,19 +267,23 @@ int main(int argc, char **argv) {
 
     int rc = 0;
 
+    if (opt.format == OUTPUT_CSV) {
+        fprintf(out, "type,ip,port,proto,status\n");
+    }
+
     if (opt.discover_spec) {
-        rc = run_discovery(opt.discover_spec, opt.timeout_ms, opt.verbose, out);
+        rc = run_discovery(opt.discover_spec, opt.timeout_ms, opt.verbose, opt.format, out);
         if (rc != 0) {
             if (opened) fclose(opened);
             return rc;
         }
-        if (opt.target_spec) {
+        if (opt.target_spec && opt.format != OUTPUT_CSV) {
             fprintf(out, "\n");
         }
     }
 
     if (opt.target_spec) {
-        rc = run_port_scan(opt.target_spec, opt.ports_spec, opt.timeout_ms, opt.verbose, out);
+        rc = run_port_scan(opt.target_spec, opt.ports_spec, opt.timeout_ms, opt.verbose, opt.format, out);
     }
 
     if (opened) {
