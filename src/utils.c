@@ -312,6 +312,7 @@ void print_usage(FILE *out, const char *prog) {
             "  --ports <liste|plage>        Ports à tester (ex: 22,80,443 ou 1-1024)\n"
             "  --timeout <ms>               Timeout par tentative en ms (défaut: 500)\n"
             "  --output <fichier>           Enregistrer les résultats dans un fichier\n"
+            "  --verbose, -v                Afficher la progression et les détails\n"
             "  --help                       Afficher cette aide\n\n"
             "Exemples:\n"
             "  %s --discover 192.168.1.0/24\n"

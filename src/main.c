@@ -13,6 +13,7 @@ typedef struct {
     const char *output_path;
     int timeout_ms;
     int show_help;
+    int verbose;
 } options_t;
 
 static void options_init(options_t *opt) {
@@ -22,6 +23,7 @@ static void options_init(options_t *opt) {
     opt->output_path = NULL;
     opt->timeout_ms = 500;
     opt->show_help = 0;
+    opt->verbose = 0;
 }
 
 static int parse_args(int argc, char **argv, options_t *opt) {
@@ -47,6 +49,8 @@ static int parse_args(int argc, char **argv, options_t *opt) {
         } else if (strcmp(arg, "--output") == 0) {
             if (i + 1 >= argc) return -1;
             opt->output_path = argv[++i];
+        } else if (strcmp(arg, "--verbose") == 0 || strcmp(arg, "-v") == 0) {
+            opt->verbose = 1;
         } else {
             fprintf(stderr, "Option inconnue: %s\n", arg);
             return -1;
@@ -55,7 +59,7 @@ static int parse_args(int argc, char **argv, options_t *opt) {
     return 0;
 }
 
-static int run_discovery(const char *spec, int timeout_ms, FILE *out) {
+static int run_discovery(const char *spec, int timeout_ms, int verbose, FILE *out) {
     str_list_t targets;
     str_list_init(&targets);
 
@@ -70,15 +74,18 @@ static int run_discovery(const char *spec, int timeout_ms, FILE *out) {
     fprintf(out, "Hôtes à tester: %zu\n", targets.count);
     fprintf(out, "Timeout: %d ms\n\n", timeout_ms);
 
-    int up = discover_hosts(targets.items, targets.count, timeout_ms, 0, out);
+    long long start_ms = now_ms();
+    int up = discover_hosts(targets.items, targets.count, timeout_ms, verbose, out);
+    long long elapsed_ms = now_ms() - start_ms;
 
     fprintf(out, "\nRésultat: %d hôte(s) actif(s) sur %zu testé(s).\n", up, targets.count);
+    fprintf(out, "Durée: %lld ms\n", elapsed_ms);
 
     str_list_free(&targets);
     return 0;
 }
 
-static int run_port_scan(const char *spec, const char *ports_spec, int timeout_ms, FILE *out) {
+static int run_port_scan(const char *spec, const char *ports_spec, int timeout_ms, int verbose, FILE *out) {
     str_list_t targets;
     int_list_t ports;
     str_list_init(&targets);
@@ -103,10 +110,16 @@ static int run_port_scan(const char *spec, const char *ports_spec, int timeout_m
     fprintf(out, "Timeout: %d ms\n", timeout_ms);
     fprintf(out, "Avertissement: scan à effectuer uniquement sur un réseau autorisé.\n\n");
 
+    long long start_ms = now_ms();
+
     for (size_t i = 0; i < targets.count; i++) {
         const char *ip = targets.items[i];
         int open_count = 0;
         int filtered_count = 0;
+
+        if (verbose) {
+            fprintf(stderr, "[*] Scan de %s (%zu/%zu)\n", ip, i + 1, targets.count);
+        }
 
         fprintf(out, "--- Hôte: %s ---\n", ip);
         for (size_t j = 0; j < ports.count; j++) {
@@ -124,8 +137,10 @@ static int run_port_scan(const char *spec, const char *ports_spec, int timeout_m
                 filtered_count++;
             } else if (st == PORT_ERROR) {
                 fprintf(out, "  [ERROR]    %d/tcp\n", port);
+            } else if (verbose && ports.count <= 50) {
+                fprintf(out, "  [CLOSED]   %d/tcp\n", port);
             }
-            /* Les ports fermés ne sont pas affichés pour rester lisible. */
+            /* Les ports fermés ne sont pas affichés par défaut pour rester lisible. */
         }
 
         if (open_count == 0) {
@@ -135,6 +150,9 @@ static int run_port_scan(const char *spec, const char *ports_spec, int timeout_m
                 open_count, filtered_count,
                 ports.count - (size_t)open_count - (size_t)filtered_count);
     }
+
+    long long elapsed_ms = now_ms() - start_ms;
+    fprintf(out, "Durée totale: %lld ms\n", elapsed_ms);
 
     str_list_free(&targets);
     int_list_free(&ports);
@@ -186,7 +204,7 @@ int main(int argc, char **argv) {
     int rc = 0;
 
     if (opt.discover_spec) {
-        rc = run_discovery(opt.discover_spec, opt.timeout_ms, out);
+        rc = run_discovery(opt.discover_spec, opt.timeout_ms, opt.verbose, out);
         if (rc != 0) {
             if (opened) fclose(opened);
             return rc;
@@ -197,7 +215,7 @@ int main(int argc, char **argv) {
     }
 
     if (opt.target_spec) {
-        rc = run_port_scan(opt.target_spec, opt.ports_spec, opt.timeout_ms, out);
+        rc = run_port_scan(opt.target_spec, opt.ports_spec, opt.timeout_ms, opt.verbose, out);
     }
 
     if (opened) {
